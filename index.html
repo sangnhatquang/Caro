@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="vi" manifest="cache.appcache">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Game mini">
+<title>Game mini</title>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#16213a;color:#fff;font-family:-apple-system,Helvetica,sans-serif;text-align:center;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.screen{display:none}
+.on{display:block}
+h1{font-size:34px;margin:0;padding:12% 0 30px}
+button{-webkit-appearance:none;-webkit-tap-highlight-color:transparent;border:0;border-radius:10px;background:#3b4a6b;color:#fff;font:bold 15px -apple-system,Helvetica,sans-serif;padding:11px 12px;margin:3px}
+.big{display:inline-block;width:240px;height:150px;font-size:22px;margin:10px}
+.big span{display:block;font-size:54px;margin-bottom:8px}
+.bar{padding:24px 4px 0}
+.info{font-size:19px;font-weight:bold;height:28px;line-height:28px;margin:4px 0}
+table{margin:0 auto;border-collapse:separate}
+#caro{border-spacing:0;background:#f3e2bd;border:2px solid #8a6d3b}
+#caro td{border:1px solid #b99b66;padding:0;font-weight:bold;text-align:center;overflow:hidden}
+#caro td.x{color:#c81e1e}
+#caro td.o{color:#1d4ed8}
+#caro td.last{background:#fde047}
+#caro td.win{background:#4ade80}
+#mem{border-spacing:8px}
+#mem td{background:#f59e0b;border-radius:10px;padding:0;text-align:center}
+#mem td.open{background:#fff}
+#mem td.done{background:#86efac}
+</style>
+</head>
+<body>
+<div id="menu" class="screen on">
+  <h1>GAME MINI</h1>
+  <button class="big" id="goCaro"><span>❌⭕</span>Cờ caro</button>
+  <button class="big" id="goMem"><span>🐶🐱</span>Lật hình</button>
+</div>
+
+<div id="caroScreen" class="screen">
+  <div class="bar"><button id="back1">◀ Menu</button><button id="mode"></button><button id="undo">Đi lại</button><button id="newCaro">Ván mới</button></div>
+  <div class="info" id="caroInfo"></div>
+  <table id="caro"></table>
+</div>
+
+<div id="memScreen" class="screen">
+  <div class="bar"><button id="back2">◀ Menu</button><button id="level"></button><button id="players"></button><button id="newMem">Chơi lại</button></div>
+  <div class="info" id="memInfo"></div>
+  <table id="mem"></table>
+</div>
+
+<script>
+/* ES5 để chạy trên Safari iOS 9 */
+function $(id){return document.getElementById(id)}
+/* Chạm nhanh, bỏ qua nếu ngón tay đang vuốt */
+function onTap(node,fn){
+  var x=0,y=0,moved=false,last=0;
+  node.addEventListener('touchstart',function(e){var t=e.touches[0];x=t.clientX;y=t.clientY;moved=false},false);
+  node.addEventListener('touchmove',function(e){var t=e.touches[0];if(Math.abs(t.clientX-x)>14||Math.abs(t.clientY-y)>14)moved=true},false);
+  node.addEventListener('touchend',function(e){e.preventDefault();last=Date.now();if(!moved)fn()},false);
+  node.addEventListener('click',function(){if(Date.now()-last>800)fn()},false);
+}
+function show(id){['menu','caroScreen','memScreen'].forEach(function(s){$(s).className='screen'+(s===id?' on':'')});fit()}
+
+/* ===== CỜ CARO ===== */
+var N=15, board=[], cells=[], moves=[], turn=1, over=false, vsPC=true, pcTimer=null;
+var DIRS=[[1,0],[0,1],[1,1],[1,-1]];
+(function(){
+  for(var r=0;r<N;r++){
+    var tr=$('caro').insertRow(-1);
+    for(var c=0;c<N;c++){var td=tr.insertCell(-1);cells.push(td);bindCell(td,r*N+c)}
+  }
+})();
+function bindCell(td,i){onTap(td,function(){if(!over&&!board[i]&&!(vsPC&&turn===2)){play(i);if(vsPC&&!over&&turn===2)pcTimer=setTimeout(pcMove,350)}})}
+function get(r,c){return r<0||c<0||r>=N||c>=N?-1:board[r*N+c]}
+/* Dãy quân liên tiếp qua ô i theo hướng d (coi như ô i là của p) */
+function line(i,p,d){
+  var r=Math.floor(i/N),c=i%N,list=[i],open=0,s,k;
+  for(s=-1;s<=1;s+=2){
+    for(k=1;get(r+s*k*d[1],c+s*k*d[0])===p;k++)list.push((r+s*k*d[1])*N+c+s*k*d[0]);
+    if(get(r+s*k*d[1],c+s*k*d[0])===0)open++;
+  }
+  return {list:list,open:open};
+}
+function play(i){
+  var p=turn,j;board[i]=p;moves.push(i);
+  for(j=0;j<4;j++){var l=line(i,p,DIRS[j]);if(l.list.length>=5){over=true;drawCaro(l.list);return}}
+  if(moves.length===N*N)over=true;else turn=3-p;
+  drawCaro();
+}
+function drawCaro(win){
+  cells.forEach(function(td,i){
+    td.textContent=board[i]===1?'✕':board[i]===2?'◯':'';
+    td.className=board[i]===1?'x':board[i]===2?'o':'';
+    if(i===moves[moves.length-1])td.className+=' last';
+    if(win&&win.indexOf(i)>=0)td.className+=' win';
+  });
+  var name=turn===1?'✕':'◯';
+  if(vsPC)$('caroInfo').textContent=win?(turn===1?'🎉 Bạn thắng!':'Máy thắng!'):over?'Hoà!':turn===1?'Lượt của bạn (✕)':'Máy đang nghĩ…';
+  else $('caroInfo').textContent=win?'🎉 '+name+' thắng!':over?'Hoà!':'Lượt: '+name;
+  $('mode').textContent=vsPC?'Đấu với máy':'2 người';
+}
+/* Máy: chấm điểm từng ô cho cả tấn công và phòng thủ */
+function value(i,p){
+  var total=0,j;
+  for(j=0;j<4;j++){
+    var l=line(i,p,DIRS[j]),n=l.list.length,o=l.open;
+    if(n>=5)total+=1000000;
+    else if(o>0)total+=[0,1,10,100,1000][n]*(o===2?(n>=3?10:3):1);
+  }
+  return total;
+}
+function pcMove(){
+  var best=-1,pick=-1,i;
+  for(i=0;i<N*N;i++){
+    if(board[i])continue;
+    var r=Math.floor(i/N),c=i%N;
+    var s=value(i,2)*1.1+value(i,1)+(14-Math.abs(r-7)-Math.abs(c-7))*0.1+Math.random()*0.05;
+    if(s>best){best=s;pick=i}
+  }
+  if(pick>=0&&!over)play(pick);
+}
+function newCaro(){clearTimeout(pcTimer);var i;board=[];for(i=0;i<N*N;i++)board.push(0);moves=[];turn=1;over=false;drawCaro()}
+function undo(){
+  clearTimeout(pcTimer);if(!moves.length)return;
+  do{board[moves.pop()]=0}while(vsPC&&moves.length%2!==0);
+  over=false;turn=moves.length%2===0?1:2;drawCaro();
+}
+
+/* ===== LẬT HÌNH ===== */
+var ICONS=['🐶','🐱','🐭','🐰','🐻','🐼','🐯','🐷','🐸','🐵','🐔','🐧','🐮','🐨','🐙','🐘','🐳','🐢'];
+var LEVELS=[{name:'Dễ',cols:4,rows:3},{name:'Vừa',cols:4,rows:4},{name:'Khó',cols:6,rows:6}];
+var level=0, two=false, cards=[], opened=[], found=0, tries=0, score=[0,0], who=0, hideTimer=null;
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+function newMem(){
+  clearTimeout(hideTimer);
+  var L=LEVELS[level],pairs=L.cols*L.rows/2,pick=shuffle(ICONS.slice()).slice(0,pairs),deck=shuffle(pick.concat(pick)),table=$('mem'),r,c;
+  while(table.rows.length)table.deleteRow(0);
+  cards=[];opened=[];found=0;tries=0;score=[0,0];who=0;
+  for(r=0;r<L.rows;r++){
+    var tr=table.insertRow(-1);
+    for(c=0;c<L.cols;c++)addCard(tr.insertCell(-1),deck[cards.length]);
+  }
+  drawMem();fit();
+}
+function addCard(td,icon){
+  var card={td:td,icon:icon,open:false,done:false};cards.push(card);
+  onTap(td,function(){flip(card)});
+}
+function flip(card){
+  if(card.open||card.done||opened.length===2)return;
+  card.open=true;opened.push(card);
+  if(opened.length===2){
+    tries++;
+    if(opened[0].icon===opened[1].icon){
+      opened[0].done=opened[1].done=true;opened=[];found++;score[who]++;
+    }else hideTimer=setTimeout(function(){
+      opened[0].open=opened[1].open=false;opened=[];if(two)who=1-who;drawMem();
+    },900);
+  }
+  drawMem();
+}
+function drawMem(){
+  cards.forEach(function(k){k.td.textContent=k.open||k.done?k.icon:'';k.td.className=k.done?'done':k.open?'open':''});
+  var end=found*2===cards.length,text;
+  if(two){
+    text=end?(score[0]===score[1]?'Hoà ':'🎉 Người '+(score[0]>score[1]?1:2)+' thắng ')+score[0]+' - '+score[1]
+            :'Lượt người '+(who+1)+'  |  Tỉ số '+score[0]+' - '+score[1];
+  }else text=end?'🎉 Hoàn thành sau '+tries+' lượt!':'Số lượt: '+tries;
+  $('memInfo').textContent=text;
+  $('level').textContent='Mức: '+LEVELS[level].name;
+  $('players').textContent=two?'2 người':'1 người';
+}
+
+/* ===== Co giãn theo màn hình ===== */
+function fit(){
+  var W=window.innerWidth,H=window.innerHeight,top=$('caroScreen').className.indexOf(' on')>=0?$('caro'):$('mem');
+  var used=(top.offsetTop||110)+10;
+  var s=Math.floor((Math.min(W-16,H-used)-6)/N)-1;
+  cells.forEach(function(td){td.style.width=td.style.height=td.style.minWidth=s+'px';td.style.lineHeight=s+'px';td.style.fontSize=Math.floor(s*0.65)+'px'});
+  var L=LEVELS[level],m=Math.floor(Math.min((W-8)/L.cols,(H-used)/L.rows))-9;
+  cards.forEach(function(k){k.td.style.width=k.td.style.height=k.td.style.minWidth=m+'px';k.td.style.fontSize=Math.floor(m*0.6)+'px'});
+}
+
+onTap($('goCaro'),function(){show('caroScreen')});
+onTap($('goMem'),function(){show('memScreen')});
+onTap($('back1'),function(){show('menu')});
+onTap($('back2'),function(){show('menu')});
+onTap($('newCaro'),newCaro);
+onTap($('undo'),undo);
+onTap($('mode'),function(){vsPC=!vsPC;newCaro()});
+onTap($('newMem'),newMem);
+onTap($('level'),function(){level=(level+1)%LEVELS.length;newMem()});
+onTap($('players'),function(){two=!two;newMem()});
+document.addEventListener('touchmove',function(e){e.preventDefault()},false);
+window.addEventListener('resize',fit,false);
+window.addEventListener('orientationchange',function(){setTimeout(fit,300)},false);
+newCaro();newMem();
+</script>
+</body>
+</html>
