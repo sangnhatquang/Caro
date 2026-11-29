@@ -24,7 +24,8 @@ table{margin:0 auto;border-collapse:separate}
 #caro td.o{color:#1d4ed8}
 #caro td.last{background:#fde047}
 #caro td.win{background:#4ade80}
-#cv{display:block;margin:10px auto 0;background:#000}
+.wrap{max-width:560px;margin:0 auto}
+#cv,#cv2{display:block;margin:10px auto 0;background:#000}
 #mem{border-spacing:8px}
 #mem td{background:#f59e0b;border-radius:10px;padding:0;text-align:center}
 #mem td.open{background:#fff}
@@ -32,12 +33,13 @@ table{margin:0 auto;border-collapse:separate}
 </style>
 </head>
 <body>
-<div id="menu" class="screen on">
+<div id="menu" class="screen on"><div class="wrap">
   <h1>GAME MINI</h1>
   <button class="big" id="goCaro"><span>❌⭕</span>Cờ caro</button>
   <button class="big" id="goMem"><span>🐶🐱</span>Lật hình</button>
   <button class="big" id="goHorse"><span>🐴🔥</span>Ngựa vòng lửa</button>
-</div>
+  <button class="big" id="goBee"><span>🐝🎋</span>Ong bay</button>
+</div></div>
 
 <div id="caroScreen" class="screen">
   <div class="bar"><button id="back1">◀ Menu</button><button id="mode"></button><button id="undo">Đi lại</button><button id="newCaro">Ván mới</button></div>
@@ -56,6 +58,11 @@ table{margin:0 auto;border-collapse:separate}
   <canvas id="cv" width="800" height="450"></canvas>
 </div>
 
+<div id="beeScreen" class="screen">
+  <div class="bar"><button id="back4">◀ Menu</button><button id="newFly">Chơi lại</button></div>
+  <canvas id="cv2" width="800" height="450"></canvas>
+</div>
+
 <script>
 /* ES5 để chạy trên Safari iOS 9 */
 function $(id){return document.getElementById(id)}
@@ -67,7 +74,7 @@ function onTap(node,fn){
   node.addEventListener('touchend',function(e){e.preventDefault();last=Date.now();if(!moved)fn()},false);
   node.addEventListener('click',function(){if(Date.now()-last>800)fn()},false);
 }
-function show(id){['menu','caroScreen','memScreen','horseScreen'].forEach(function(s){$(s).className='screen'+(s===id?' on':'')});fit();runHorse(id==='horseScreen')}
+function show(id){['menu','caroScreen','memScreen','horseScreen','beeScreen'].forEach(function(s){$(s).className='screen'+(s===id?' on':'')});fit();runHorse(id==='horseScreen');runBee(id==='beeScreen')}
 
 /* ===== CỜ CARO ===== */
 var N=15, board=[], cells=[], moves=[], turn=1, over=false, vsPC=true, pcTimer=null;
@@ -332,11 +339,103 @@ cv.addEventListener('touchend',function(e){e.preventDefault();lastCv=Date.now();
 cv.addEventListener('mousedown',function(){if(Date.now()-lastCv>800)jump()},false);
 document.addEventListener('keydown',function(e){if(e.keyCode===32&&raf){e.preventDefault();jump()}},false);
 
+/* ===== ONG BAY QUA RỪNG TRE (chạm để bay) ===== */
+var cv2=$('cv2'),bx=cv2.getContext('2d');
+var BX=220,GAP=165,FLOOR=410,PW=72,B=null,raf2=0,last2=0,beeBest=0;
+try{beeBest=parseInt(localStorage.getItem('beeBest'),10)||0}catch(e){}
+function newBee(){B={state:'ready',y:210,vy:0,t:0,dist:0,score:0,pipes:[],next:0,endAt:0};drawBee()}
+function flap(){
+  unlockSound();
+  if(B.state==='over'){if(Date.now()-B.endAt>800)newBee();return}
+  B.state='play';B.vy=-390;sfx(430,.05);
+}
+function crash(){
+  B.state='over';B.endAt=Date.now();sfx(150,.3);
+  if(B.score>beeBest){beeBest=B.score;try{localStorage.setItem('beeBest',beeBest)}catch(e){}}
+}
+function stepBee(dt){
+  B.t+=dt;
+  if(B.state!=='play')return;
+  var v=210,i,p;
+  B.y+=B.vy*dt+1150*dt*dt/2;B.vy=Math.min(520,B.vy+1150*dt);
+  if(B.y<16){B.y=16;B.vy=0}
+  B.dist+=v*dt;B.next-=v*dt;
+  if(B.next<=0){
+    /* khe mới không lệch quá xa khe trước */
+    var prev=B.pipes.length?B.pipes[B.pipes.length-1].top:125;
+    var top=Math.max(50,Math.min(FLOOR-GAP-50,prev+(Math.random()*280-140)));
+    B.pipes.push({x:820,top:top,passed:false});B.next=300;
+  }
+  for(i=B.pipes.length-1;i>=0;i--){
+    p=B.pipes[i];p.x-=v*dt;
+    if(Math.abs(p.x+PW/2-BX)<PW/2+15&&(B.y-13<p.top||B.y+13>p.top+GAP))crash();
+    if(!p.passed&&p.x+PW<BX-15){p.passed=true;B.score++;sfx(900,.08)}
+    if(p.x<-PW-10)B.pipes.splice(i,1);
+  }
+  if(B.y+13>=FLOOR){B.y=FLOOR-13;if(B.state==='play')crash()}
+}
+function bbox(x,y,w,h,c){bx.fillStyle=c;bx.fillRect(Math.round(x),Math.round(y),w,h)}
+function oval(x,y,rx,ry,c){bx.save();bx.translate(x,y);bx.scale(rx,ry);bx.beginPath();bx.arc(0,0,1,0,Math.PI*2);bx.restore();bx.fillStyle=c;bx.fill()}
+function btext(s,y,size,color,x,align){
+  bx.font='bold '+size+'px Courier, monospace';bx.textAlign=align||'center';
+  bx.fillStyle='#000';bx.fillText(s,(x||400)+2,y+2);bx.fillStyle=color;bx.fillText(s,x||400,y);
+}
+function bamboo(x,y,h,up){
+  var i,k,sx;
+  for(i=0;i<3;i++){
+    sx=x+i*24;bbox(sx,y,22,h,'#4d9a2a');bbox(sx+4,y,5,h,'#8fd14f');
+    for(k=20;k<h;k+=52)bbox(sx-1,up?y+h-k:y+k,24,6,'#2f6b18');
+  }
+  var e=up?y+h:y;
+  oval(x+2,e,18,7,'#2f6b18');oval(x+PW-2,e,18,7,'#2f6b18');
+}
+function drawBee(){
+  var i,x,off;
+  bbox(0,0,800,450,'#9bdcf5');
+  off=B.dist*0.2%260;
+  for(i=0;i<5;i++){x=i*260-off;oval(x+80,90,48,18,'#fff');oval(x+108,76,30,20,'#fff')}
+  off=B.dist*0.4%200;
+  for(i=0;i<6;i++)oval(i*200-off,FLOOR+20,150,90,'#b5dd8a');
+  for(i=0;i<B.pipes.length;i++){
+    var p=B.pipes[i];bamboo(p.x,0,p.top,true);bamboo(p.x,p.top+GAP,FLOOR-p.top-GAP,false);
+  }
+  bbox(0,FLOOR,800,40,'#7a5230');bbox(0,FLOOR,800,10,'#5cae3a');
+  off=B.dist%48;
+  for(i=0;i<18;i++)bbox(i*48-off,FLOOR+22,16,5,'#5e3e22');
+  /* con ong */
+  var y=B.y+(B.state==='ready'?Math.sin(B.t*4)*7:0),wing=Math.floor(B.t*18)%2;
+  bx.save();bx.translate(BX,y);bx.rotate(Math.max(-0.35,Math.min(0.6,B.vy/700)));
+  oval(-6,wing?-20:-14,10,wing?15:9,'rgba(255,255,255,0.9)');
+  bx.fillStyle='#222';bx.beginPath();bx.moveTo(-19,-4);bx.lineTo(-31,1);bx.lineTo(-19,6);bx.fill();
+  oval(0,0,22,16,'#facc15');bbox(-11,-13,6,27,'#222');bbox(1,-15,6,31,'#222');
+  oval(15,-3,6,7,'#fff');oval(17,-3,3,4,'#000');
+  bbox(12,-24,3,10,'#222');bbox(20,-22,3,9,'#222');
+  bx.restore();
+  btext('KỶ LỤC '+beeBest,30,20,'#fde047',784,'right');
+  if(B.state==='play')btext(''+B.score,70,50,'#fff');
+  if(B.state==='ready'){btext('ONG BAY QUA RỪNG TRE',110,34,'#fde047');btext('Chạm để bay lên',330,22,'#fff')}
+  if(B.state==='over'){btext('ỐI! ĐỤNG RỒI',150,42,'#f87171');btext('Điểm của bạn: '+B.score,198,26,'#fff');btext('Chạm để chơi lại',240,22,'#fde047')}
+}
+function loopBee(){
+  var now=Date.now(),dt=Math.min(0.033,(now-last2)/1000);last2=now;
+  if(!document.hidden){stepBee(dt);drawBee()}
+  raf2=window.requestAnimationFrame(loopBee);
+}
+function runBee(on){
+  if(raf2){window.cancelAnimationFrame(raf2);raf2=0}
+  if(on){last2=Date.now();raf2=window.requestAnimationFrame(loopBee)}
+}
+var lastBee=0;
+cv2.addEventListener('touchstart',function(e){e.preventDefault();lastBee=Date.now();flap()},false);
+cv2.addEventListener('touchend',function(e){e.preventDefault();lastBee=Date.now();unlockSound()},false);
+cv2.addEventListener('mousedown',function(){if(Date.now()-lastBee>800)flap()},false);
+document.addEventListener('keydown',function(e){if(e.keyCode===32&&raf2){e.preventDefault();flap()}},false);
+
 /* ===== Co giãn theo màn hình ===== */
 function fit(){
   var W=window.innerWidth,H=window.innerHeight,top=$('caroScreen').className.indexOf(' on')>=0?$('caro'):$('mem');
   var used=(top.offsetTop||110)+10;
-  var cw=Math.floor(Math.min(W-12,(H-90)*16/9));cv.style.width=cw+'px';cv.style.height=Math.floor(cw*9/16)+'px';
+  var cw=Math.floor(Math.min(W-12,(H-90)*16/9));cv.style.width=cw+'px';cv.style.height=Math.floor(cw*9/16)+'px';cv2.style.width=cv.style.width;cv2.style.height=cv.style.height;
   var s=Math.floor((Math.min(W-16,H-used)-6)/N)-1;
   cells.forEach(function(td){td.style.width=td.style.height=td.style.minWidth=s+'px';td.style.lineHeight=s+'px';td.style.fontSize=Math.floor(s*0.65)+'px'});
   var L=LEVELS[level],m=Math.floor(Math.min((W-8)/L.cols,(H-used)/L.rows))-9;
@@ -350,6 +449,9 @@ onTap($('back2'),function(){show('menu')});
 onTap($('goHorse'),function(){newHorse();show('horseScreen')});
 onTap($('back3'),function(){show('menu')});
 onTap($('newRun'),newHorse);
+onTap($('goBee'),function(){newBee();show('beeScreen')});
+onTap($('back4'),function(){show('menu')});
+onTap($('newFly'),newBee);
 onTap($('newCaro'),newCaro);
 onTap($('undo'),undo);
 onTap($('mode'),function(){vsPC=!vsPC;newCaro()});
@@ -359,7 +461,7 @@ onTap($('players'),function(){two=!two;newMem()});
 document.addEventListener('touchmove',function(e){e.preventDefault()},false);
 window.addEventListener('resize',fit,false);
 window.addEventListener('orientationchange',function(){setTimeout(fit,300)},false);
-newCaro();newMem();newHorse();
+newCaro();newMem();newHorse();newBee();
 </script>
 </body>
 </html>
